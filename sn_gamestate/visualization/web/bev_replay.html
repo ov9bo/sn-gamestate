@@ -32,6 +32,24 @@
     #bar input[type="range"] { flex: 1; min-width: 120px; }
     #bar label { font-size: 13px; opacity: 0.9; }
     #msg { padding: 16px; color: #f88; max-width: 640px; margin: 0 auto; }
+    #namePanel {
+      padding: 10px 16px; background: #1a1a1a; border-top: 1px solid #333;
+      max-height: 220px; overflow-y: auto;
+    }
+    #namePanel h3 { margin: 0 0 8px; font-size: 14px; opacity: 0.9; }
+    #namePanel .team-section { margin-bottom: 8px; }
+    #namePanel .team-label { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+    #namePanel .name-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; font-size: 13px; }
+    #namePanel .name-row span { min-width: 28px; text-align: right; font-weight: 600; }
+    #namePanel .name-row input {
+      flex: 1; padding: 3px 6px; border-radius: 4px; border: 1px solid #444;
+      background: #2a2a2a; color: #eee; font-size: 13px; max-width: 160px;
+    }
+    #nameToggle {
+      padding: 8px 14px; border-radius: 6px; border: 1px solid #444;
+      background: #2a2a2a; color: #eee; cursor: pointer;
+    }
+    #nameToggle:hover { background: #363636; }
   </style>
 </head>
 <body data-bev64="">
@@ -57,6 +75,11 @@
       </select>
     </label>
     <label>Timer offset (s) <input type="number" id="off" step="1" value="0" style="width:5rem" /></label>
+    <button type="button" id="nameToggle">Player Names</button>
+  </div>
+  <div id="namePanel" style="display:none">
+    <h3>Player Name Mapping</h3>
+    <div id="nameEntries"></div>
   </div>
   <!--
     Pipeline export replaces empty data-bev64 on <body> with a base64 JSON bundle
@@ -90,6 +113,7 @@
   }
 
   function entityColor(e) {
+    if (e.role === "ball") return "#ffffff";
     if (e.role === "referee") return "#d2d202";
     if (e.role === "other") return "#00ff00";
     return bgrTeamRgb(e.team);
@@ -290,24 +314,46 @@
     ctx.stroke();
 
     const ents = entitiesAtTime(tPlay);
-    const rDot = Math.max(3, 0.032 * Math.min(w, h));
-    const fontPx = Math.max(10, 0.035 * Math.min(w, h));
-    ctx.font = `600 ${fontPx}px system-ui, sans-serif`;
+    const rDot = Math.max(8, 0.045 * Math.min(w, h));
+    const fontPx = Math.max(8, rDot * 0.85);
     ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
+    ctx.textBaseline = "middle";
 
     for (const e of ents) {
       const { x, y } = meterToPx(e.x, e.y, w, h);
       const col = entityColor(e);
-      if (e.label) {
-        ctx.fillStyle = col;
-        ctx.fillText(e.label, x, y);
-      } else {
-        ctx.fillStyle = col;
+      if (e.stale) ctx.globalAlpha = 0.35;
+      if (e.role === "ball") {
+        const ballR = Math.max(4, rDot * 0.5);
+        ctx.fillStyle = "#ffffff";
         ctx.beginPath();
-        ctx.arc(x, y, rDot, 0, Math.PI * 2);
+        ctx.arc(x, y, ballR, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        if (e.stale) ctx.globalAlpha = 1.0;
+        continue;
       }
+      // Draw filled circle
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(x, y, rDot, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Draw label inside the circle
+      if (e.label) {
+        const displayLabel = getDisplayLabel(e);
+        ctx.font = `700 ${fontPx}px system-ui, sans-serif`;
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 2.5;
+        ctx.strokeText(displayLabel, x, y);
+        ctx.fillText(displayLabel, x, y);
+      }
+      if (e.stale) ctx.globalAlpha = 1.0;
     }
 
     const off = parseFloat(offInp.value);
@@ -332,6 +378,87 @@
     scrub.value = String(tPlay);
     draw();
     raf = requestAnimationFrame(loop);
+  }
+
+  // --- Player name mapping ---
+  const nameToggle = document.getElementById("nameToggle");
+  const namePanel = document.getElementById("namePanel");
+  const nameEntries = document.getElementById("nameEntries");
+  let playerNames = {};
+
+  function storageKey() {
+    return "bev_names_" + (manifest.video_name || "default");
+  }
+
+  function loadNames() {
+    try {
+      const raw = localStorage.getItem(storageKey());
+      if (raw) playerNames = JSON.parse(raw);
+    } catch (_) {}
+  }
+
+  function saveNames() {
+    localStorage.setItem(storageKey(), JSON.stringify(playerNames));
+  }
+
+  function buildNamePanel() {
+    const teamJerseys = { left: new Set(), right: new Set() };
+    for (const f of frames) {
+      for (const e of (f.entities || [])) {
+        if (e.label && e.role === "player" && e.team) {
+          teamJerseys[e.team].add(e.label);
+        }
+      }
+    }
+    nameEntries.innerHTML = "";
+    for (const team of ["left", "right"]) {
+      const sorted = [...teamJerseys[team]].sort((a, b) => parseInt(a) - parseInt(b));
+      if (sorted.length === 0) continue;
+      const sec = document.createElement("div");
+      sec.className = "team-section";
+      const lbl = document.createElement("div");
+      lbl.className = "team-label";
+      lbl.style.color = team === "left" ? "#ff4444" : "#4444ff";
+      lbl.textContent = team === "left" ? "Team Left" : "Team Right";
+      sec.appendChild(lbl);
+      for (const jn of sorted) {
+        const key = team + "_" + jn;
+        const row = document.createElement("div");
+        row.className = "name-row";
+        const numSpan = document.createElement("span");
+        numSpan.style.color = team === "left" ? "#ff4444" : "#4444ff";
+        numSpan.textContent = "#" + jn;
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.placeholder = "Player name";
+        inp.value = playerNames[key] || "";
+        inp.addEventListener("input", () => {
+          if (inp.value.trim()) {
+            playerNames[key] = inp.value.trim();
+          } else {
+            delete playerNames[key];
+          }
+          saveNames();
+          draw();
+        });
+        row.appendChild(numSpan);
+        row.appendChild(inp);
+        sec.appendChild(row);
+      }
+      nameEntries.appendChild(sec);
+    }
+  }
+
+  nameToggle.addEventListener("click", () => {
+    const vis = namePanel.style.display === "none";
+    namePanel.style.display = vis ? "block" : "none";
+    nameToggle.textContent = vis ? "Hide Names" : "Player Names";
+  });
+
+  function getDisplayLabel(e) {
+    if (!e.label || e.role !== "player" || !e.team) return e.label;
+    const key = e.team + "_" + e.label;
+    return playerNames[key] || e.label;
   }
 
   let controlsReady = false;
@@ -375,7 +502,9 @@
     pitchH = manifest.pitch_height_m || 78;
     document.getElementById("cvWrap").style.aspectRatio = pitchW + " / " + pitchH;
     titleEl.textContent = manifest.video_name || "Predictions";
+    loadNames();
     loadRadar(() => {
+      buildNamePanel();
       initControls();
       draw();
     });

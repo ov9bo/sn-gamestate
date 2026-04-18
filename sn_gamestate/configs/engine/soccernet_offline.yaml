@@ -7,6 +7,10 @@ callbacks:
   progress:
     _target_: tracklab.callbacks.Progressbar
     use_rich: ${use_rich}
+  pipeline_log:
+    _target_: sn_gamestate.callbacks.pipeline_logger.PipelineLogger
+  state_slimmer:
+    _target_: sn_gamestate.callbacks.state_slimmer.StateSlimmer
   vis: ${visualization}
   bev_web:
     _target_: sn_gamestate.visualization.bev_web_export.BevWebExportCallback

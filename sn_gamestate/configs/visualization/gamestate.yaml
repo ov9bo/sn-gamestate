@@ -4,6 +4,10 @@ defaults:
 _target_: tracklab.visualization.VisualizationEngine
 # MP4 export is optional; high-res BEV replay is written by BevWebExportCallback (see configs/engine/soccernet_offline.yaml, bev_web_export in soccernet.yaml).
 save_videos: True
+# Match the source video frame rate. Default TrackLab value is 25, which causes
+# slow-motion output for 60 fps source clips.  Override per-video with
+# visualization.video_fps=<N> on the command line if needed.
+video_fps: 60
 
 visualizers:
   # Available Visualizers:
@@ -17,8 +21,14 @@ visualizers:
   # - Radar: Radar
   frame_counter:
     _target_: tracklab.visualization.FrameCount
-  radar_only:
-    _target_: sn_gamestate.visualization.RadarOnly
+  player_ellipse:
+    _target_: sn_gamestate.visualization.CompletePlayerEllipse
+    display_track_id: False
+    display_jersey: True
+    display_role: True
+    display_team: False
+  match_radar:
+    _target_: sn_gamestate.visualization.MatchWithRadar
 
 # Color settings for visualization.
 colors:

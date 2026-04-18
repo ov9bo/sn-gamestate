@@ -36,7 +36,19 @@ def _json_safe(v: Any) -> Any:
 
 def _entity_from_row(row: pd.Series) -> Optional[Dict[str, Any]]:
     if "role" in row.index and row.get("role") == "ball":
-        return None
+        bp = row.get("bbox_pitch")
+        if not isinstance(bp, dict):
+            return None
+        xm = float(np.clip(bp.get("x_bottom_middle", 0.0), -10000, 10000))
+        ym = float(np.clip(bp.get("y_bottom_middle", 0.0), -10000, 10000))
+        return {
+            "track_id": _json_safe(row.get("track_id")),
+            "x": xm,
+            "y": ym,
+            "role": "ball",
+            "team": None,
+            "label": None,
+        }
     bp = row.get("bbox_pitch")
     if not isinstance(bp, dict):
         return None
@@ -138,6 +150,7 @@ class BevWebExportCallback(Callback):
         jsonl_path = out_dir / "frames.jsonl"
         frame_index = 0
         frames_buf: List[Dict[str, Any]] = []
+        last_known: Dict[Any, Dict[str, Any]] = {}
         with open(jsonl_path, "w", encoding="utf-8") as jf:
             for image_id in image_metadatas.index:
                 img_df = by_image.get_group(image_id) if image_id in by_image.groups else pd.DataFrame()
@@ -147,6 +160,44 @@ class BevWebExportCallback(Callback):
                         ent = _entity_from_row(row)
                         if ent is not None:
                             entities.append(ent)
+                # Track last-known positions and add stale entries with dedup
+                current_ids = {e["track_id"] for e in entities if e.get("track_id") is not None}
+                for e in entities:
+                    if e.get("track_id") is not None:
+                        last_known[e["track_id"]] = {**e, "stale": False}
+
+                # Proximity dedup: remove ghosts near a current detection on same team
+                dedup_dist = 12.0
+                remove_tids = set()
+                for tid, le in last_known.items():
+                    if tid in current_ids:
+                        continue
+                    s_team = le.get("team")
+                    for e in entities:
+                        if e.get("team") == s_team and e.get("track_id") in current_ids:
+                            dx = le["x"] - e["x"]
+                            dy = le["y"] - e["y"]
+                            if (dx * dx + dy * dy) ** 0.5 < dedup_dist:
+                                remove_tids.add(tid)
+                                break
+                for tid in remove_tids:
+                    del last_known[tid]
+
+                # Add stale entries, capped at 11 per team
+                team_counts: Dict[str, int] = {}
+                for e in entities:
+                    t = e.get("team")
+                    if t and e.get("role") in ("player", "goalkeeper"):
+                        team_counts[t] = team_counts.get(t, 0) + 1
+                for tid, le in last_known.items():
+                    if tid in current_ids:
+                        continue
+                    t = le.get("team")
+                    if t and le.get("role") in ("player", "goalkeeper"):
+                        if team_counts.get(t, 0) >= 11:
+                            continue
+                        team_counts[t] = team_counts.get(t, 0) + 1
+                    entities.append({**le, "stale": True})
                 rec = {
                     "frame_index": frame_index,
                     "image_id": str(image_id),
