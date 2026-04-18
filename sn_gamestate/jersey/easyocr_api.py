@@ -2,6 +2,7 @@ import pandas as pd
 import torch
 import easyocr
 import logging
+import re
 
 from tracklab.utils.collate import default_collate, Unbatchable
 from tracklab.pipeline.detectionlevel_module import DetectionLevelModule
@@ -18,9 +19,20 @@ class EasyOCR(DetectionLevelModule):
         super().__init__(batch_size=batch_size)
         self.reader = easyocr.Reader(['en'], gpu=True)
         self.cfg = cfg
+        # Avoid oversubscribed OCR workers that can hang with GPU + multiprocessing.
+        self.num_workers = int(getattr(tracking_dataset, "num_cores", 0) or 0)
 
     def no_jersey_number(self):
-        return [None, None, 0]
+        return [None, 0.0]
+
+    def parse_jersey_number(self, text):
+        if text is None:
+            return None
+        digits = "".join(re.findall(r"\d+", str(text)))
+        if not digits:
+            return None
+        # Jerseys are typically 1-2 digits in this pipeline context.
+        return digits[:2]
 
     @torch.no_grad()
     def preprocess(self, image, detection: pd.Series, metadata: pd.Series):
@@ -40,7 +52,6 @@ class EasyOCR(DetectionLevelModule):
         jersey_number_detection = []
         jersey_number_confidence = []
         images_np = [img.cpu().numpy() for img in batch['img']]
-        self.reader = easyocr.Reader(['en'], gpu=True)
         if self.batch_size == 1:
             for img in batch['img']:
                 img_np = img.cpu().numpy()
@@ -48,37 +59,25 @@ class EasyOCR(DetectionLevelModule):
                 if result == []:
                     jn = self.no_jersey_number()
                 else:
-                    result = result[
-                        0]  # only take the first result (highest confidence)
-                    try:
-                        # see if the result is a number
-                        int(result[1])
-                    except ValueError:
-                        jn = self.no_jersey_number()
-                    else:
-                        jn = [result[0], result[1], result[2]]
+                    result = result[0]  # only take the first result (highest confidence)
+                    parsed = self.parse_jersey_number(result[1])
+                    jn = [parsed, float(result[2])] if parsed is not None else self.no_jersey_number()
 
-                jersey_number_detection.append(jn[1])
-                jersey_number_confidence.append(jn[2])
+                jersey_number_detection.append(jn[0])
+                jersey_number_confidence.append(jn[1])
         else:
             results = self.reader.readtext_batched(images_np, n_width=64, n_height=128,
-                                                   workers=8, **self.cfg)
+                                                   workers=self.num_workers, **self.cfg)
             for result in results:
                 if result == []:
                     jn = self.no_jersey_number()
                 else:
-                    result = result[
-                        0]  # only take the first result (highest confidence)
-                    try:
-                        # see if the result is a number
-                        int(result[1])
-                    except ValueError:
-                        jn = self.no_jersey_number()
-                    else:
-                        jn = [result[0], result[1], result[2]]
+                    result = result[0]  # only take the first result (highest confidence)
+                    parsed = self.parse_jersey_number(result[1])
+                    jn = [parsed, float(result[2])] if parsed is not None else self.no_jersey_number()
 
-                jersey_number_detection.append(jn[1])
-                jersey_number_confidence.append(jn[2])
+                jersey_number_detection.append(jn[0])
+                jersey_number_confidence.append(jn[1])
 
         detections['jersey_number_detection'] = jersey_number_detection
         detections['jersey_number_confidence'] = jersey_number_confidence

@@ -8,7 +8,7 @@
 defaults:
   - dataset: soccernet_gs
   - eval: gs_hota
-  - engine: offline
+  - engine: soccernet_offline
   - visualization: gamestate  # Save tracking results as a .mp4 video in the run directory specified below (sn-gamestate/outputs/...)
   - modules/bbox_detector: yolo_ultralytics
   - modules/reid: prtreid
@@ -79,10 +79,16 @@ state:
   save_file: "states/${experiment_name}.pklz"  # 'null' to disable saving. This is the save path for the tracker_state object that contains all modules outputs (bboxes, reid embeddings, jersey numbers, roles, teams, etc)
   load_file: null  # 'null' to disable loading. Load a file that was saved with the 'state.save_file' option above. Don't forget to remove from the pipeline all modules that should not be run again, but loaded from the saved tracker state.
 
+# Bird's-eye web export (see engine/soccernet_offline.yaml callback bev_web). Independent of save_videos.
+bev_web_export: True
+bev_web_default_fps: 25
+bev_web_timer_offset_sec: 0
+bev_web_out_subdir: bev_web
+
 # Visualization
 visualization:
   cfg:
-    save_videos: True  # Save a .mp4 video on disk with the game state reconstruction output (see 'tracklab/tracklab/configs/visualization' for more options)
+    save_videos: True  # Set False to skip .mp4 encoding; BEV web export still runs when bev_web_export is True.
 
 # configure Hydra to use the current working directory
 # and set up the output directory according to experiment_name

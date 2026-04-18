@@ -3,4 +3,5 @@ defaults:
 
 _target_: tracklab.wrappers.ExternalVideo
 
-video_path: "https://www.youtube.com/watch?v=jvvbqqM3k6g"
+# Use TRACKLAB_VIDEO_PATH to provide a local video path or URL at runtime.
+video_path: "${oc.env:TRACKLAB_VIDEO_PATH,https://youtu.be/jvvbqqM3k6g}"

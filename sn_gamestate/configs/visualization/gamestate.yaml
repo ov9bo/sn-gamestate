@@ -2,6 +2,7 @@ defaults:
   - colors_gs # For more specific color tuning
 
 _target_: tracklab.visualization.VisualizationEngine
+# MP4 export is optional; high-res BEV replay is written by BevWebExportCallback (see configs/engine/soccernet_offline.yaml, bev_web_export in soccernet.yaml).
 save_videos: True
 
 visualizers:
@@ -16,12 +17,8 @@ visualizers:
   # - Radar: Radar
   frame_counter:
     _target_: tracklab.visualization.FrameCount
-  pitch:
-    _target_: sn_gamestate.visualization.Pitch
-  players:
-    _target_: sn_gamestate.visualization.CompletePlayerEllipse
-  radar:
-    _target_: sn_gamestate.visualization.Radar
+  radar_only:
+    _target_: sn_gamestate.visualization.RadarOnly
 
 # Color settings for visualization.
 colors:

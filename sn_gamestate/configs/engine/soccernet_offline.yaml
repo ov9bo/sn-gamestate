@@ -1,0 +1,16 @@
+# TrackLab offline engine plus BEV web export callback (does not require save_videos).
+_target_: tracklab.engine.OfflineTrackingEngine
+
+num_workers: ${num_cores}
+
+callbacks:
+  progress:
+    _target_: tracklab.callbacks.Progressbar
+    use_rich: ${use_rich}
+  vis: ${visualization}
+  bev_web:
+    _target_: sn_gamestate.visualization.bev_web_export.BevWebExportCallback
+    enabled: ${bev_web_export}
+    default_fps: ${bev_web_default_fps}
+    timer_offset_sec: ${bev_web_timer_offset_sec}
+    out_subdir: ${bev_web_out_subdir}
